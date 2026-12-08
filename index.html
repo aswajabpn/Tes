@@ -1,0 +1,178 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound Detector</title>
+
+<style>
+body {
+    font-family: Arial;
+    padding: 15px;
+}
+
+canvas {
+    width: 100%;
+    height: 220px;
+    border: 1px solid black;
+}
+
+button {
+    padding: 10px;
+    margin: 5px 0;
+}
+</style>
+</head>
+
+<body>
+
+<h3>SOUND DETECTOR v1</h3>
+
+<button id="start">Aktifkan Mic</button>
+<button id="stop" disabled>Matikan Mic</button>
+
+<p>Status: <span id="status">OFF</span></p>
+<p>Intensitas: <span id="level">0</span></p>
+<p>RMS: <span id="rms">0</span></p>
+<p>Peak: <span id="peak">0</span></p>
+
+<canvas id="graph"></canvas>
+
+<script>
+let audioContext;
+let analyser;
+let stream;
+let source;
+let animation;
+
+let peak = 0;
+
+const canvas = document.getElementById("graph");
+const ctx = canvas.getContext("2d");
+
+const startBtn = document.getElementById("start");
+const stopBtn = document.getElementById("stop");
+
+function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * devicePixelRatio;
+    canvas.height = rect.height * devicePixelRatio;
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+}
+
+resizeCanvas();
+window.addEventListener("resize", resizeCanvas);
+
+startBtn.onclick = async () => {
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false
+            }
+        });
+
+        audioContext = new AudioContext();
+        await audioContext.resume();
+
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 2048;
+
+        source = audioContext.createMediaStreamSource(stream);
+        source.connect(analyser);
+
+        peak = 0;
+
+        document.getElementById("status").textContent = "MIC AKTIF";
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+
+        detectSound();
+
+    } catch (error) {
+        document.getElementById("status").textContent =
+            error.name + ": " + error.message;
+        console.error(error);
+    }
+};
+
+function detectSound() {
+    const data = new Float32Array(analyser.fftSize);
+
+    analyser.getFloatTimeDomainData(data);
+
+    let sum = 0;
+    let max = 0;
+
+    for (let i = 0; i < data.length; i++) {
+        sum += data[i] * data[i];
+        max = Math.max(max, Math.abs(data[i]));
+    }
+
+    const rms = Math.sqrt(sum / data.length);
+    const intensity = Math.round(rms * 1000);
+
+    peak = Math.max(peak, intensity);
+
+    document.getElementById("level").textContent = intensity;
+    document.getElementById("rms").textContent = rms.toFixed(5);
+    document.getElementById("peak").textContent = peak;
+
+    drawGraph(data);
+
+    animation = requestAnimationFrame(detectSound);
+}
+
+function drawGraph(data) {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Garis tengah
+    ctx.beginPath();
+    ctx.strokeStyle = "#999";
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    ctx.stroke();
+
+    // Waveform suara
+    ctx.beginPath();
+    ctx.strokeStyle = "blue";
+    ctx.lineWidth = 2;
+
+    const step = w / data.length;
+
+    for (let i = 0; i < data.length; i++) {
+        const x = i * step;
+        const y = h / 2 - data[i] * (h / 2);
+
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+
+    ctx.stroke();
+}
+
+stopBtn.onclick = async () => {
+    cancelAnimationFrame(animation);
+
+    if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+    }
+
+    if (audioContext) {
+        await audioContext.close();
+    }
+
+    document.getElementById("status").textContent = "MIC OFF";
+
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+};
+</script>
+
+</body>
+</html>
